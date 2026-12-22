@@ -6,15 +6,11 @@ export function getWebviewHtml(
   extensionUri: vscode.Uri
 ): string {
   const distUri = vscode.Uri.joinPath(extensionUri, "dist");
-  const mediaUri = vscode.Uri.joinPath(extensionUri, "media");
   const scriptUri = webview.asWebviewUri(
     vscode.Uri.joinPath(distUri, "webview.js")
   );
   const styleUri = webview.asWebviewUri(
     vscode.Uri.joinPath(distUri, "webview.css")
-  );
-  const logoUri = webview.asWebviewUri(
-    vscode.Uri.joinPath(mediaUri, "icon.svg")
   );
   const nonce = randomBytes(16).toString("base64");
   const cspSource = webview.cspSource;
@@ -32,9 +28,6 @@ export function getWebviewHtml(
   <div id="app" class="app">
     <header class="titlebar">
       <div class="file-block">
-        <div class="db-logo" aria-hidden="true">
-          <img src="${logoUri}" alt="">
-        </div>
         <div class="file-text">
           <div id="file-name" class="file-name">SQLite Viewer</div>
           <div id="file-meta" class="file-meta"></div>

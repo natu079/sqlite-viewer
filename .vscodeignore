@@ -1,6 +1,7 @@
 .vscode/**
 src/**
 test/**
+media/icon.svg
 esbuild.mjs
 tsconfig.json
 .gitignore

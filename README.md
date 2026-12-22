@@ -106,7 +106,7 @@ sqlite-viewer/
 ├── docs/
 │   └── benchmark.md            # 1 億行テストの計測結果
 ├── media/
-│   ├── icon.svg                # ロゴ (Webview タイトルバー用)
+│   ├── icon.svg                # ロゴ原本
 │   └── icon.png                # 拡張アイコン 128×128 (Marketplace 用)
 ├── esbuild.mjs                 # 拡張 / ワーカー / Webview のビルド
 ├── package.json                # 拡張マニフェスト

@@ -52,11 +52,10 @@ export class SqliteEditorProvider
   ): Promise<void> {
     const webview = panel.webview;
     const distUri = vscode.Uri.joinPath(this.context.extensionUri, "dist");
-    const mediaUri = vscode.Uri.joinPath(this.context.extensionUri, "media");
 
     webview.options = {
       enableScripts: true,
-      localResourceRoots: [distUri, mediaUri],
+      localResourceRoots: [distUri],
     };
 
     const client = new DbWorkerClient(document.uri.fsPath);
