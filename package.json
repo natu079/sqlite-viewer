@@ -1,5 +1,5 @@
 {
-  "name": "sqlite-viewer",
+  "name": "natunoa-sqlite-viewer",
   "displayName": "SQLite Viewer",
   "description": "大きな SQLite データベースもページ単位・仮想スクロールで軽快に閲覧できる読み取り専用ビューアー",
   "version": "0.0.1",
