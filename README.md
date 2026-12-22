@@ -1,8 +1,16 @@
 # SQLite Viewer for Large Databases
 
-Visual Studio Marketplace: <https://marketplace.visualstudio.com/items?itemName=NATUNOAStudio.natunoa-sqlite-viewer>
+Visual Studio Marketplace: <https://marketplace.visualstudio.com/items?itemName=natunoastudio.sqliteviewer>
 
 大きなサイズの SQLite データベースでもページ単位・仮想スクロールで軽快に閲覧できる、NATUNOA Studio の VS Code 拡張です。
+
+## スクリーンショット
+
+動作確認時の最新スクリーンショットです。
+
+![データグリッド表示](docs/images/data-grid.png)
+
+![SQL タブ](docs/images/sql-query.png)
 
 ## できること
 
@@ -29,7 +37,7 @@ Visual Studio Marketplace: <https://marketplace.visualstudio.com/items?itemName=
 
 ## 大規模テスト結果 (1 億行 / 4.37 GB)
 
-`test/bench-huge.mjs` で生成した 1 億行・4.37 GB の SQLite で計測しました。詳細は `docs/benchmark.md` にまとめています。
+`test/bench-huge.mjs` で生成した 1 億行・4.37 GB の SQLite で計測しました。詳細は [docs/benchmark.md](./docs/benchmark.md) にまとめています。
 
 | 操作 | 結果 |
 | --- | --- |
@@ -104,7 +112,8 @@ sqlite-viewer/
 │   ├── worker-smoke.mjs        # ワーカーのスモークテスト
 │   └── bench-huge.mjs          # 億行規模の生成・ベンチマーク
 ├── docs/
-│   └── benchmark.md            # 1 億行テストの計測結果
+│   ├── benchmark.md            # 1 億行テストの計測結果
+│   └── images/                 # README 用スクリーンショット
 ├── media/
 │   ├── icon.svg                # ロゴ原本
 │   └── icon.png                # 拡張アイコン 128×128 (Marketplace 用)
@@ -116,6 +125,7 @@ sqlite-viewer/
 ## 公開
 
 Marketplace Publisher: `NATUNOAStudio`（NATUNOA Studio）
+Extension ID: `NATUNOAStudio.sqliteviewer` (URL は `natunoastudio.sqliteviewer` でもアクセス可能)
 
 - 管理画面: <https://marketplace.visualstudio.com/manage/publishers/NATUNOAStudio>
 - Azure DevOps: <https://dev.azure.com/natunoa-studio/>
