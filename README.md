@@ -1,4 +1,6 @@
-# SQLite Viewer
+# NATUNOA SQLite Viewer
+
+Visual Studio Marketplace: <https://marketplace.visualstudio.com/items?itemName=NATUNOAStudio.natunoa-sqlite-viewer>
 
 大きなサイズの SQLite データベースでもページ単位・仮想スクロールで軽快に閲覧できる、NATUNOA Studio の VS Code 拡張です。
 
