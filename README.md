@@ -2,7 +2,7 @@
 
 Visual Studio Marketplace: <https://marketplace.visualstudio.com/items?itemName=natunoastudio.sqliteviewer>
 
-大きなサイズの SQLite データベースでもページ単位・仮想スクロールで軽快に閲覧できる、NATUNOA Studio の VS Code 拡張です。
+大きなサイズの SQLite データベースでもページ単位・仮想スクロールで軽快に閲覧できる、読み取り専用の VS Code 拡張です。
 
 ## スクリーンショット
 
@@ -122,27 +122,6 @@ sqlite-viewer/
 └── tsconfig.json
 ```
 
-## 公開
+---
 
-Marketplace Publisher: `NATUNOAStudio`（NATUNOA Studio）
-Extension ID: `NATUNOAStudio.sqliteviewer` (URL は `natunoastudio.sqliteviewer` でもアクセス可能)
-
-- 管理画面: <https://marketplace.visualstudio.com/manage/publishers/NATUNOAStudio>
-- Azure DevOps: <https://dev.azure.com/natunoa-studio/>
-
-### 手動アップロード
-
-```sh
-npm run package
-```
-
-できた `.vsix` を管理画面からアップロードします。
-
-### CLI
-
-```sh
-npx vsce login NATUNOAStudio
-npm run publish
-```
-
-PAT は Azure DevOps のユーザー設定で **Marketplace（Manage）** スコープで発行します。
+*NATUNOA Studio / natu079*
