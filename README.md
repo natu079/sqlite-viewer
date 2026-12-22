@@ -1,7 +1,5 @@
 # SQLite Viewer
 
-<img src="media/icon.png" width="128" height="128" alt="SQLite Viewer ロゴ">
-
 大きなサイズの SQLite データベースでもページ単位・仮想スクロールで軽快に閲覧できる、NATUNOA Studio の VS Code 拡張です。
 
 ## できること
@@ -29,7 +27,7 @@
 
 ## 大規模テスト結果 (1 億行 / 4.37 GB)
 
-`test/bench-huge.mjs` で生成した 1 億行・4.37 GB の SQLite で計測しました。詳細は [docs/benchmark.md](./docs/benchmark.md) を参照してください。
+`test/bench-huge.mjs` で生成した 1 億行・4.37 GB の SQLite で計測しました。詳細は `docs/benchmark.md` にまとめています。
 
 | 操作 | 結果 |
 | --- | --- |

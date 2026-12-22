@@ -6,14 +6,6 @@
   "publisher": "NATUNOAStudio",
   "license": "UNLICENSED",
   "icon": "media/icon.png",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/natu079/sqlite-viewer.git"
-  },
-  "bugs": {
-    "url": "https://github.com/natu079/sqlite-viewer/issues"
-  },
-  "homepage": "https://github.com/natu079/sqlite-viewer#readme",
   "engines": {
     "vscode": "^1.102.0"
   },
@@ -106,8 +98,8 @@
     "test": "npm run build && node test/worker-smoke.mjs",
     "bench:huge": "npm run build && node test/bench-huge.mjs",
     "vscode:prepublish": "npm run build -- --production",
-    "package": "vsce package",
-    "publish": "vsce publish",
+    "package": "vsce package --allow-missing-repository",
+    "publish": "vsce publish --allow-missing-repository",
     "clean": "rm -rf dist *.vsix"
   },
   "devDependencies": {
