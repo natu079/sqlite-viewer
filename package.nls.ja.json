@@ -1,0 +1,6 @@
+{
+  "displayName": "SQLite Viewer for Large Databases",
+  "description": "大きな SQLite データベースでもページ単位・仮想スクロールで軽快に閲覧できる読み取り専用ビューアー",
+  "command.openFile": "データベースを開く",
+  "command.openWith": "SQLite Viewer で開く"
+}

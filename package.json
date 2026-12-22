@@ -1,8 +1,8 @@
 {
   "name": "natunoa-sqlite-viewer",
-  "displayName": "NATUNOA SQLite Viewer",
-  "description": "大きな SQLite データベースもページ単位・仮想スクロールで軽快に閲覧できる読み取り専用ビューアー",
-  "version": "0.0.1",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.0.2",
   "publisher": "NATUNOAStudio",
   "license": "UNLICENSED",
   "icon": "media/icon.png",
@@ -66,12 +66,12 @@
     "commands": [
       {
         "command": "sqlite-viewer.openFile",
-        "title": "データベースを開く",
+        "title": "%command.openFile%",
         "category": "SQLite Viewer"
       },
       {
         "command": "sqlite-viewer.openWith",
-        "title": "SQLite Viewer で開く",
+        "title": "%command.openWith%",
         "category": "SQLite Viewer"
       }
     ],

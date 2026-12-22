@@ -1,0 +1,6 @@
+{
+  "displayName": "SQLite Viewer for Large Databases",
+  "description": "Lightweight read-only SQLite viewer that stays fast even on huge databases. Browse large .db/.sqlite files with paged loading, virtual scrolling, and read-only SQL queries.",
+  "command.openFile": "Open Database",
+  "command.openWith": "Open with SQLite Viewer"
+}
