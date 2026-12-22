@@ -1,28 +1,59 @@
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import * as esbuild from "esbuild";
 
 const production = process.argv.includes("--production");
 const watch = process.argv.includes("--watch");
 
-rmSync("dist", { recursive: true, force: true });
+if (!watch) rmSync("dist", { recursive: true, force: true });
+mkdirSync("dist", { recursive: true });
 
-const options = {
-  entryPoints: ["src/extension.ts"],
+const common = {
   bundle: true,
-  format: "cjs",
-  platform: "node",
-  target: "node20",
-  outfile: "dist/extension.js",
-  external: ["vscode"],
   sourcemap: !production,
   minify: production,
   logLevel: "info",
 };
 
+const extensionOptions = {
+  ...common,
+  entryPoints: ["src/extension.ts"],
+  format: "cjs",
+  platform: "node",
+  target: "node22",
+  outfile: "dist/extension.js",
+  external: ["vscode"],
+};
+
+const workerOptions = {
+  ...common,
+  entryPoints: ["src/dbWorker.ts"],
+  format: "cjs",
+  platform: "node",
+  target: "node22",
+  outfile: "dist/dbWorker.js",
+};
+
+const webviewOptions = {
+  ...common,
+  entryPoints: ["src/webview/main.ts"],
+  format: "iife",
+  platform: "browser",
+  target: ["es2022"],
+  outfile: "dist/webview.js",
+};
+
 if (watch) {
-  const ctx = await esbuild.context(options);
-  await ctx.watch();
-  console.log("Watching src/extension.ts ...");
+  const contexts = await Promise.all([
+    esbuild.context(extensionOptions),
+    esbuild.context(workerOptions),
+    esbuild.context(webviewOptions),
+  ]);
+  await Promise.all(contexts.map((context) => context.watch()));
+  console.log("Watching src/ ...");
 } else {
-  await esbuild.build(options);
+  await Promise.all([
+    esbuild.build(extensionOptions),
+    esbuild.build(workerOptions),
+    esbuild.build(webviewOptions),
+  ]);
 }

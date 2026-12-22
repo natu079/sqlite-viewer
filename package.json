@@ -1,30 +1,101 @@
 {
   "name": "sqlite-viewer",
   "displayName": "SQLite Viewer",
-  "description": "SQLite Viewer — NATUNOA Studio VS Code extension",
+  "description": "大きな SQLite データベースもページ単位・仮想スクロールで軽快に閲覧できる読み取り専用ビューアー",
   "version": "0.0.1",
   "publisher": "NATUNOAStudio",
   "license": "UNLICENSED",
   "engines": {
-    "vscode": "^1.100.0"
+    "vscode": "^1.102.0"
   },
   "categories": [
-    "Other"
+    "Other",
+    "Visualization"
   ],
-  "activationEvents": [],
+  "keywords": [
+    "sqlite",
+    "sqlite3",
+    "database",
+    "viewer",
+    "db"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "読み取り専用でデータベースを表示するだけで、ワークスペース内のコードは実行しません。"
+    }
+  },
+  "activationEvents": [
+    "onCustomEditor:sqliteViewer.editor",
+    "onCommand:sqlite-viewer.openFile",
+    "onCommand:sqlite-viewer.openWith"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
+    "customEditors": [
+      {
+        "viewType": "sqliteViewer.editor",
+        "displayName": "SQLite Viewer",
+        "selector": [
+          {
+            "filenamePattern": "*.db"
+          },
+          {
+            "filenamePattern": "*.sqlite"
+          },
+          {
+            "filenamePattern": "*.sqlite3"
+          },
+          {
+            "filenamePattern": "*.db3"
+          },
+          {
+            "filenamePattern": "*.s3db"
+          },
+          {
+            "filenamePattern": "*.sl3"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
     "commands": [
       {
-        "command": "natunoa-starter.helloWorld",
-        "title": "NATUNOA Starter: Hello World"
+        "command": "sqlite-viewer.openFile",
+        "title": "データベースを開く",
+        "category": "SQLite Viewer"
+      },
+      {
+        "command": "sqlite-viewer.openWith",
+        "title": "SQLite Viewer で開く",
+        "category": "SQLite Viewer"
       }
-    ]
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "sqlite-viewer.openWith",
+          "when": "resourceExtname == .db || resourceExtname == .sqlite || resourceExtname == .sqlite3 || resourceExtname == .db3 || resourceExtname == .s3db || resourceExtname == .sl3",
+          "group": "navigation@100"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "sqlite-viewer.openWith",
+          "when": "false"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
+    "test": "npm run build && node test/worker-smoke.mjs",
+    "bench:huge": "npm run build && node test/bench-huge.mjs",
     "vscode:prepublish": "npm run build -- --production",
     "package": "vsce package",
     "publish": "vsce publish",
