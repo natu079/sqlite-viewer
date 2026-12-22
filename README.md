@@ -1,4 +1,4 @@
-# SQLite Viewer for Large Databases
+# SQLite Viewer for Huge Databases
 
 Visual Studio Marketplace: <https://marketplace.visualstudio.com/items?itemName=natunoastudio.sqliteviewer>
 
