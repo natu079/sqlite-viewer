@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="SQLite Viewer">
+  <defs>
+    <clipPath id="lensClip">
+      <circle cx="55" cy="53" r="27"/>
+    </clipPath>
+  </defs>
+
+  <!-- flat tile -->
+  <rect width="128" height="128" rx="26" fill="#FFC83D"/>
+
+  <!-- handle -->
+  <line x1="83" y1="81" x2="107" y2="105" stroke="#102A43" stroke-width="15" stroke-linecap="round"/>
+  <line x1="90" y1="88" x2="102" y2="100" stroke="#FF5A36" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- lens -->
+  <circle cx="55" cy="53" r="33" fill="#FFFDF5" stroke="#102A43" stroke-width="10"/>
+
+  <!-- table grid inside lens -->
+  <g clip-path="url(#lensClip)">
+    <rect x="24" y="24" width="62" height="58" fill="#FFFDF5"/>
+    <rect x="45" y="52" width="20" height="19" fill="#0F80CC"/>
+    <path d="M45 24v58M65 24v58M24 42h62M24 52h62M24 71h62" stroke="#102A43" stroke-width="4.5"/>
+    <rect x="25.5" y="25.5" width="59" height="55" fill="none" stroke="#102A43" stroke-width="5"/>
+  </g>
+
+  <!-- accent dots -->
+  <circle cx="99" cy="30" r="4" fill="#102A43"/>
+  <circle cx="110" cy="43" r="2.5" fill="#102A43"/>
+</svg>

@@ -1,5 +1,7 @@
 # SQLite Viewer
 
+<img src="media/icon.png" width="128" height="128" alt="SQLite Viewer ロゴ">
+
 大きなサイズの SQLite データベースでもページ単位・仮想スクロールで軽快に閲覧できる、NATUNOA Studio の VS Code 拡張です。
 
 ## できること
@@ -103,6 +105,9 @@ sqlite-viewer/
 │   └── bench-huge.mjs          # 億行規模の生成・ベンチマーク
 ├── docs/
 │   └── benchmark.md            # 1 億行テストの計測結果
+├── media/
+│   ├── icon.svg                # ロゴ (Webview タイトルバー用)
+│   └── icon.png                # 拡張アイコン 128×128 (Marketplace 用)
 ├── esbuild.mjs                 # 拡張 / ワーカー / Webview のビルド
 ├── package.json                # 拡張マニフェスト
 └── tsconfig.json

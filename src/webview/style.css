@@ -87,11 +87,18 @@ body {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  color: var(--vscode-symbolIcon-databaseForeground, var(--vscode-foreground));
-  background: color-mix(in srgb, var(--vscode-symbolIcon-databaseForeground, var(--vscode-foreground)) 14%, transparent);
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #05111e;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.db-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .file-text {

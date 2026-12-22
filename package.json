@@ -5,6 +5,15 @@
   "version": "0.0.1",
   "publisher": "NATUNOAStudio",
   "license": "UNLICENSED",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/natu079/sqlite-viewer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/natu079/sqlite-viewer/issues"
+  },
+  "homepage": "https://github.com/natu079/sqlite-viewer#readme",
   "engines": {
     "vscode": "^1.102.0"
   },
