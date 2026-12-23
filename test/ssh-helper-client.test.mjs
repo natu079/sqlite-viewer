@@ -42,6 +42,7 @@ function spawnAsDuplex(command) {
   });
   child.stdout.on("data", (data) => duplex.push(data));
   child.stdout.on("end", () => duplex.push(null));
+  child.on("close", (code) => duplex.emit("close", code));
   duplex.stderr = child.stderr;
   return duplex;
 }
@@ -83,6 +84,12 @@ async function main() {
       createReadStream() {
         throw new Error("not used");
       },
+      unlink(remotePath, callback) {
+        fs.promises.unlink(remotePath).then(() => callback(null), (error) => callback(error));
+      },
+      rmdir(remotePath, callback) {
+        fs.promises.rmdir(remotePath).then(() => callback(null), (error) => callback(error));
+      },
     },
     exec: async (command) => spawnAsDuplex(command),
     retain: () => {
@@ -103,7 +110,8 @@ async function main() {
   try {
     client = await SshHelperClient.start(context, dbPath, access, output);
     assert.equal(retained, 1);
-    assert.ok(writtenScriptPath && writtenScriptPath.includes("natunoa-sqlite-viewer-helper"));
+    assert.ok(writtenScriptPath && path.basename(writtenScriptPath) === "helper.py");
+    assert.ok(!writtenScriptPath.startsWith("/tmp/.natunoa-sqlite-viewer-helper-"));
 
     const schema = await client.call("getSchema");
     assert.equal(schema.objects.length, 1);
@@ -142,7 +150,11 @@ async function main() {
   } finally {
     client?.dispose();
     assert.equal(released, 1);
-    if (writtenScriptPath) fs.rmSync(writtenScriptPath, { force: true });
+    if (writtenScriptPath) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(fs.existsSync(writtenScriptPath), false);
+      fs.rmSync(path.dirname(writtenScriptPath), { recursive: true, force: true });
+    }
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 }

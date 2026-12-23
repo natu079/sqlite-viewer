@@ -265,7 +265,7 @@ async function streamSftpToFile(
     const input = sftp.createReadStream(remotePath, {
       autoClose: true,
     }) as NodeJS.ReadableStream & { destroy?: (error?: Error) => void };
-    const output = fs.createWriteStream(destinationPath);
+    const output = fs.createWriteStream(destinationPath, { mode: 0o600 });
     let loaded = 0;
     let lastReport = 0;
     let settled = false;
@@ -316,7 +316,8 @@ async function prepareVirtualFile(
   const totalSize = file.sizeBytes;
 
   const cacheDir = path.join(context.globalStorageUri.fsPath, CACHE_DIR_NAME);
-  await fs.promises.mkdir(cacheDir, { recursive: true });
+  await fs.promises.mkdir(cacheDir, { recursive: true, mode: 0o700 });
+  await fs.promises.chmod(cacheDir, 0o700).catch(() => {});
 
   const key = crypto
     .createHash("sha256")
@@ -378,7 +379,7 @@ async function prepareVirtualFile(
       );
       onProgress?.({ phase: "buffered", loaded: 0, total: totalSize });
       const data = await vscode.workspace.fs.readFile(uri);
-      await fs.promises.writeFile(cachePath, data);
+      await fs.promises.writeFile(cachePath, data, { mode: 0o600 });
       onProgress?.({ phase: "buffered", loaded: totalSize, total: totalSize });
     }
 
@@ -388,8 +389,10 @@ async function prepareVirtualFile(
         uri: uri.toString(),
         size: totalSize,
         mtime: file.mtimeMs,
-      })
+      }),
+      { mode: 0o600 }
     );
+    await fs.promises.chmod(cachePath, 0o600).catch(() => {});
   } else {
     output.appendLine(`[cache] hit ${cachePath}`);
   }

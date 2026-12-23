@@ -10,6 +10,7 @@ export type SshStream = NodeJS.ReadWriteStream & {
   stderr?: NodeJS.ReadableStream;
   destroy?: (error?: Error) => void;
   close?: () => void;
+  end?: () => void;
 };
 
 export interface SshFsAccess {
@@ -24,6 +25,8 @@ export interface SshFsAccess {
       remotePath: string,
       options?: { autoClose?: boolean; start?: number; end?: number }
     ): NodeJS.ReadableStream;
+    unlink?: (remotePath: string, callback: (error: Error | null) => void) => void;
+    rmdir?: (remotePath: string, callback: (error: Error | null) => void) => void;
   };
   exec: ((command: string) => Promise<SshStream>) | null;
   retain: () => void;
@@ -33,6 +36,10 @@ export interface SshFsAccess {
 interface PendingCall {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
+}
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 function uploadSftpFile(
@@ -53,6 +60,48 @@ function uploadSftpFile(
 }
 
 /**
+ * リモートでコマンドを実行し、標準出力を集めて返す (mktemp 用)。
+ * セキュリティ上、シェルメタ文字を含むパスが返ってきた場合は拒否する。
+ */
+async function runRemoteCapture(
+  access: SshFsAccess,
+  command: string,
+  timeoutMs = 5000
+): Promise<{ stdout: string; stderr: string }> {
+  if (!access.exec) throw new Error("SSH exec が利用できません");
+  const stream = await access.exec(command);
+  return await new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      stream.destroy?.();
+      reject(new Error("SSH コマンドがタイムアウトしました"));
+    }, timeoutMs);
+    const finish = (error?: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve({ stdout, stderr });
+    };
+    stream.on("data", (chunk: Buffer | string) => {
+      stdout += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+    });
+    stream.stderr?.on("data", (chunk: Buffer | string) => {
+      stderr += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+    });
+    stream.on("error", (error: Error) =>
+      finish(error instanceof Error ? error : new Error(String(error)))
+    );
+    stream.on("close", () => finish());
+    stream.end?.();
+  });
+}
+
+/**
  * Windows ローカル側で SSH FS の仮想ファイルを開く場合に、
  * リモートホスト上で Python 製の SQLite ヘルパーを起動して
  * SQL 操作だけをやり取りするクライアント。
@@ -66,11 +115,17 @@ export class SshHelperClient implements DbClient {
   private disposed = false;
   private stderrTail = "";
   private readonly releaseConnection: () => void;
+  private readonly cleanupRemote: () => void;
   private readonly stream: SshStream;
 
-  private constructor(stream: SshStream, releaseConnection: () => void) {
+  private constructor(
+    stream: SshStream,
+    releaseConnection: () => void,
+    cleanupRemote: () => void
+  ) {
     this.stream = stream;
     this.releaseConnection = releaseConnection;
+    this.cleanupRemote = cleanupRemote;
     stream.on("data", (chunk: Buffer | string) => {
       this.handleData(typeof chunk === "string" ? chunk : this.decoder.write(chunk));
     });
@@ -109,25 +164,52 @@ export class SshHelperClient implements DbClient {
       "sqlite_helper.py"
     );
     const script = await fs.promises.readFile(helperLocalPath);
-    const hash = crypto
-      .createHash("sha256")
-      .update(script)
-      .digest("hex")
-      .slice(0, 12);
-    const remoteScript = `/tmp/.natunoa-sqlite-viewer-helper-${hash}.py`;
-    await uploadSftpFile(access.sftp, remoteScript, script);
+
+    // 予測可能な /tmp 直下の名前を避け、所有者のみアクセス可能な一時ディレクトリを使う
+    let tempDir = "";
+    try {
+      const capture = await runRemoteCapture(access, "mktemp -d");
+      tempDir = capture.stdout.trim();
+      if (
+        !/^\/[A-Za-z0-9._/@+-]+$/.test(tempDir) ||
+        tempDir.includes("..")
+      ) {
+        throw new Error("安全な一時ディレクトリを作成できませんでした");
+      }
+    } catch (error) {
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+
+    const remoteScript = `${tempDir}/helper.py`;
+    let cleanedUp = false;
+    const cleanupRemote = (): void => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      if (!access.sftp.unlink) return;
+      access.sftp.unlink(remoteScript, () => {
+        access.sftp.rmdir?.(tempDir, () => {});
+      });
+    };
+
+    try {
+      await uploadSftpFile(access.sftp, remoteScript, script);
+    } catch (error) {
+      cleanupRemote();
+      throw error;
+    }
 
     access.retain();
     let stream: SshStream;
     try {
-      const command = `env PYTHONIOENCODING=utf-8 python3 -u '${remoteScript}'`;
+      const command = `env PYTHONIOENCODING=utf-8 python3 -u ${shellSingleQuote(remoteScript)}`;
       stream = await access.exec(command);
     } catch (error) {
       access.release();
+      cleanupRemote();
       throw error;
     }
 
-    const client = new SshHelperClient(stream, access.release);
+    const client = new SshHelperClient(stream, access.release, cleanupRemote);
     try {
       await client.rawCall("open", { path: remotePath });
     } catch (error) {
@@ -215,10 +297,12 @@ export class SshHelperClient implements DbClient {
       // ignore
     }
     try {
+      this.stream.end?.();
       this.stream.destroy?.();
     } catch {
       // ignore
     }
     this.releaseConnection();
+    this.cleanupRemote();
   }
 }
