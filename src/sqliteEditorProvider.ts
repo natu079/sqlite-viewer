@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { resolveDbFsPath } from "./pathUtil";
 import type { DbSchema, FileInfo, WorkerMethod } from "./protocol";
 import { getWebviewHtml } from "./webviewHtml";
 import { DbWorkerClient } from "./workerClient";
@@ -35,7 +36,12 @@ export class SqliteEditorProvider
 {
   public static readonly viewType = "sqliteViewer.editor";
 
-  constructor(private readonly context: vscode.ExtensionContext) {}
+  private readonly output: vscode.OutputChannel;
+
+  constructor(private readonly context: vscode.ExtensionContext) {
+    this.output = vscode.window.createOutputChannel("SQLite Viewer");
+    context.subscriptions.push(this.output);
+  }
 
   async openCustomDocument(
     uri: vscode.Uri,
@@ -58,7 +64,13 @@ export class SqliteEditorProvider
       localResourceRoots: [distUri],
     };
 
-    const client = new DbWorkerClient(document.uri.fsPath);
+    const dbPath = resolveDbFsPath(document.uri);
+    this.output.appendLine(
+      `[open] scheme=${document.uri.scheme} remote=${vscode.env.remoteName ?? "local"} ` +
+        `platform=${process.platform} path=${document.uri.path} fsPath=${document.uri.fsPath} ` +
+        `resolved=${dbPath}`
+    );
+    const client = new DbWorkerClient(dbPath);
     const disposables: vscode.Disposable[] = [];
     let disposed = false;
 
@@ -81,11 +93,11 @@ export class SqliteEditorProvider
       const promise = (async (): Promise<InitPayload> => {
         const [schema, stat] = await Promise.all([
           client.call<DbSchema>("getSchema"),
-          fs.promises.stat(document.uri.fsPath),
+          fs.promises.stat(dbPath),
         ]);
         const file: FileInfo = {
-          path: document.uri.fsPath,
-          name: path.basename(document.uri.fsPath),
+          path: dbPath,
+          name: path.basename(dbPath),
           sizeBytes: stat.size,
           mtimeMs: stat.mtimeMs,
         };
@@ -109,6 +121,7 @@ export class SqliteEditorProvider
         post({ type: "init", ...data });
       } catch (error) {
         if (disposed || generation !== initGeneration) return;
+        this.output.appendLine(`[error] ${toMessage(error)}`);
         post({ type: "initError", message: toMessage(error) });
       }
     };

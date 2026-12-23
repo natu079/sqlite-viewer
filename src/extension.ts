@@ -23,7 +23,11 @@ async function openWithViewer(uri?: vscode.Uri): Promise<void> {
 
   if (!target) {
     const activeUri = vscode.window.activeTextEditor?.document.uri;
-    if (activeUri && activeUri.scheme === "file" && isSqlitePath(activeUri.fsPath)) {
+    if (
+      activeUri &&
+      activeUri.scheme !== "untitled" &&
+      isSqlitePath(activeUri.path)
+    ) {
       target = activeUri;
     }
   }
