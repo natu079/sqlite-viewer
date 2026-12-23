@@ -1,7 +1,5 @@
-import * as fs from "node:fs";
-import * as path from "node:path";
 import * as vscode from "vscode";
-import { resolveDbFsPath } from "./pathUtil";
+import { prepareDatabase } from "./databaseSource";
 import type { DbSchema, FileInfo, WorkerMethod } from "./protocol";
 import { getWebviewHtml } from "./webviewHtml";
 import { DbWorkerClient } from "./workerClient";
@@ -64,20 +62,31 @@ export class SqliteEditorProvider
       localResourceRoots: [distUri],
     };
 
-    const dbPath = resolveDbFsPath(document.uri);
     this.output.appendLine(
       `[open] scheme=${document.uri.scheme} remote=${vscode.env.remoteName ?? "local"} ` +
-        `platform=${process.platform} path=${document.uri.path} fsPath=${document.uri.fsPath} ` +
-        `resolved=${dbPath}`
+        `platform=${process.platform} authority=${document.uri.authority} ` +
+        `path=${document.uri.path} fsPath=${document.uri.fsPath}`
     );
-    const client = new DbWorkerClient(dbPath);
+
     const disposables: vscode.Disposable[] = [];
     let disposed = false;
+    let client: DbWorkerClient | null = null;
+    let clientPath: string | null = null;
+
+    const getClient = (localPath: string): DbWorkerClient => {
+      if (client && clientPath === localPath) return client;
+      client?.dispose();
+      client = new DbWorkerClient(localPath);
+      clientPath = localPath;
+      return client;
+    };
 
     const cleanup = (): void => {
       if (disposed) return;
       disposed = true;
-      client.dispose();
+      client?.dispose();
+      client = null;
+      clientPath = null;
       for (const disposable of disposables) disposable.dispose();
       disposables.length = 0;
     };
@@ -91,17 +100,19 @@ export class SqliteEditorProvider
       initGeneration += 1;
       const generation = initGeneration;
       const promise = (async (): Promise<InitPayload> => {
-        const [schema, stat] = await Promise.all([
-          client.call<DbSchema>("getSchema"),
-          fs.promises.stat(dbPath),
-        ]);
-        const file: FileInfo = {
-          path: dbPath,
-          name: path.basename(dbPath),
-          sizeBytes: stat.size,
-          mtimeMs: stat.mtimeMs,
-        };
-        return { schema, file };
+        const prepared = await prepareDatabase(
+          this.context,
+          document.uri,
+          this.output
+        );
+        if (disposed) throw new Error("エディターは閉じられています");
+        this.output.appendLine(
+          `[ready] local=${prepared.localPath} name=${prepared.file.name} ` +
+            `size=${prepared.file.sizeBytes}`
+        );
+        const activeClient = getClient(prepared.localPath);
+        const schema = await activeClient.call<DbSchema>("getSchema");
+        return { schema, file: prepared.file };
       })();
       // Webview が ready を送る前に失敗しても未処理の rejection にしない
       promise.catch(() => {});
@@ -158,7 +169,16 @@ export class SqliteEditorProvider
               });
               break;
             }
-            void client
+            const activeClient = client;
+            if (!activeClient) {
+              post({
+                type: "callError",
+                id,
+                message: "データベースの準備が完了していません",
+              });
+              break;
+            }
+            void activeClient
               .call(method as WorkerMethod, message.params)
               .then((result) => post({ type: "callResult", id, result }))
               .catch((error: unknown) =>
