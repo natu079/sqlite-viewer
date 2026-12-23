@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import { Worker } from "node:worker_threads";
+import type { DbClient } from "./dbClient";
 import type { WorkerMethod, WorkerRequest, WorkerResponse } from "./protocol";
 
 interface PendingCall {
@@ -12,7 +13,7 @@ interface PendingCall {
  * 同期 API の node:sqlite をワーカー内で動かすことで、
  * 大きなテーブルでも拡張ホスト (UI スレッド) をブロックしない。
  */
-export class DbWorkerClient {
+export class DbWorkerClient implements DbClient {
   private readonly worker: Worker;
   private readonly pending = new Map<number, PendingCall>();
   private nextId = 1;

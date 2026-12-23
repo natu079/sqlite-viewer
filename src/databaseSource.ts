@@ -3,37 +3,33 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import type { DbClient } from "./dbClient";
 import { resolveDbFsPath } from "./pathUtil";
-import type { FileInfo } from "./protocol";
+import type { DbSchema, FileInfo } from "./protocol";
+import { SshHelperClient, type SshFsAccess, type SshStream } from "./sshHelperClient";
 
 export interface PreparedDatabase {
-  /** Worker (node:sqlite) が開くローカルパス */
-  localPath: string;
   /** Webview に表示するファイル情報 */
   file: FileInfo;
+  /** ローカルワーカーで開く場合のファイルパス */
+  localPath?: string;
+  /** リモートヘルパーなど、任意の DbClient を使う場合 */
+  client?: DbClient;
+  /** すでに取得済みのスキーマ (リモートヘルパーの疎通確認を兼ねる) */
+  schema?: DbSchema;
 }
 
 export interface PrepareProgressInfo {
-  phase: "fetch" | "buffered";
+  phase: "connect" | "fetch" | "buffered";
   loaded: number;
   total: number;
 }
 
 export type PrepareProgressHandler = (info: PrepareProgressInfo) => void;
 
-interface ReadableStreamLike extends NodeJS.ReadableStream {
-  destroy?: (error?: Error) => void;
-}
-
-interface SftpLike {
-  createReadStream(
-    remotePath: string,
-    options?: { autoClose?: boolean }
-  ): ReadableStreamLike;
-}
-
 export interface PrepareOptions {
-  getSftp?: (uri: vscode.Uri) => Promise<SftpLike | null>;
+  /** テスト用: SFTP ストリームを直接注入する */
+  getSftp?: (uri: vscode.Uri) => Promise<SshFsAccess["sftp"] | null>;
 }
 
 /** 仮想ファイルシステムから丸ごと読み込むフォールバックの最大サイズ (512 MiB) */
@@ -41,6 +37,7 @@ export const MAX_VIRTUAL_DB_BYTES = 512 * 1024 * 1024;
 
 const CACHE_DIR_NAME = "virtual-fs-cache";
 const SSHFS_EXTENSION_IDS = ["Kelvin.vscode-sshfs", "DavidLouda.vscode-sshfs-plus"];
+const HELPER_HANDSHAKE_TIMEOUT_MS = 15000;
 
 function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -60,6 +57,22 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 ? 1 : 2)} ${unit}`;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 async function prepareDirectFile(localPath: string): Promise<PreparedDatabase> {
   const stat = await fs.promises.stat(localPath);
   if (stat.isDirectory()) throw new Error("ディレクトリはデータベースとして開けません");
@@ -74,15 +87,34 @@ async function prepareDirectFile(localPath: string): Promise<PreparedDatabase> {
   };
 }
 
+async function fileInfoFromVirtualUri(uri: vscode.Uri): Promise<FileInfo> {
+  let stat: vscode.FileStat;
+  try {
+    stat = await vscode.workspace.fs.stat(uri);
+  } catch (error) {
+    throw new Error(
+      `ファイルにアクセスできません (${uri.scheme}): ${toMessage(error)}`
+    );
+  }
+  if (stat.type & vscode.FileType.Directory) {
+    throw new Error("ディレクトリはデータベースとして開けません");
+  }
+  return {
+    path: uri.toString(),
+    name: path.posix.basename(uri.path) || "database.sqlite",
+    sizeBytes: stat.size,
+    mtimeMs: stat.mtime,
+  };
+}
+
 /**
- * SSH FS (Kelvin.vscode-sshfs) の内部 SFTP セッションを利用して、
- * バッファリングなしで直接ファイルへストリーム保存する。
+ * SSH FS (Kelvin.vscode-sshfs) の内部セッションと SFTP / exec を取得する。
  * 取得できない場合は null を返し、workspace.fs のフォールバックを使う。
  */
-async function getSshFsSftp(
+async function getSshFsAccess(
   uri: vscode.Uri,
   output: vscode.OutputChannel
-): Promise<SftpLike | null> {
+): Promise<SshFsAccess | null> {
   if (uri.scheme !== "ssh") return null;
   let requireFromHere: NodeRequire;
   try {
@@ -99,8 +131,12 @@ async function getSshFsSftp(
       const modulePath = path.join(extension.extensionPath, "dist", "extension.js");
       const mod = requireFromHere(modulePath) as {
         MANAGER?: {
-          getFs?: (uri: vscode.Uri) => { sftp?: SftpLike } | null;
-          createFileSystem?: (authority: string) => Promise<{ sftp?: SftpLike }>;
+          getFs?: (uri: vscode.Uri) => { sftp?: SshFsAccess["sftp"] } | null;
+          createFileSystem?: (authority: string) => Promise<{ sftp?: SshFsAccess["sftp"] }>;
+          connectionManager?: {
+            getActiveConnections?: () => Array<Record<string, unknown>>;
+            update?: (connection: unknown, updater: (connection: Record<string, unknown>) => void) => void;
+          };
         };
       };
       const manager = mod?.MANAGER;
@@ -110,28 +146,125 @@ async function getSshFsSftp(
         sshFs = await manager.createFileSystem(uri.authority);
       }
       const sftp = sshFs?.sftp;
-      if (sftp && typeof sftp.createReadStream === "function") {
-        output.appendLine(`[sshfs] direct sftp stream (${id})`);
-        return sftp;
+      if (
+        !sftp ||
+        typeof sftp.createReadStream !== "function" ||
+        typeof sftp.writeFile !== "function"
+      ) {
+        continue;
       }
+
+      const connectionManager = manager.connectionManager;
+      const connections = connectionManager?.getActiveConnections?.() ?? [];
+      const connection =
+        connections.find(
+          (candidate) =>
+            Array.isArray(candidate.filesystems) &&
+            candidate.filesystems.includes(sshFs)
+        ) ??
+        connections.find(
+          (candidate) =>
+            (candidate.actualConfig as { name?: string } | undefined)?.name ===
+              uri.authority ||
+            (candidate.config as { name?: string } | undefined)?.name === uri.authority
+        ) ??
+        null;
+
+      const client = connection?.client as
+        | {
+            exec?: (
+              command: string,
+              callback: (error: Error | undefined, stream: SshStream) => void
+            ) => void;
+          }
+        | undefined;
+
+      const exec = client?.exec
+        ? (command: string): Promise<SshStream> =>
+            new Promise<SshStream>((resolve, reject) => {
+              try {
+                client.exec!(command, (error, stream) => {
+                  if (error) reject(error);
+                  else resolve(stream);
+                });
+              } catch (error) {
+                reject(error);
+              }
+            })
+        : null;
+
+      const retain = (): void => {
+        if (connection && connectionManager?.update) {
+          connectionManager.update(connection, (c) => {
+            c.pendingUserCount = Number(c.pendingUserCount ?? 0) + 1;
+          });
+        }
+      };
+      const release = (): void => {
+        if (connection && connectionManager?.update) {
+          connectionManager.update(connection, (c) => {
+            c.pendingUserCount = Math.max(0, Number(c.pendingUserCount ?? 0) - 1);
+          });
+        }
+      };
+
+      output.appendLine(
+        `[sshfs] access ready (${id})${exec ? " with exec" : " without exec"}`
+      );
+      return { sftp, exec, retain, release };
     } catch (error) {
       output.appendLine(
-        `[sshfs] direct sftp unavailable (${id}): ${toMessage(error)}`
+        `[sshfs] access unavailable (${id}): ${toMessage(error)}`
       );
     }
   }
   return null;
 }
 
+async function prepareWithSshHelper(
+  context: vscode.ExtensionContext,
+  uri: vscode.Uri,
+  output: vscode.OutputChannel,
+  access: SshFsAccess,
+  onProgress?: PrepareProgressHandler
+): Promise<PreparedDatabase | null> {
+  if (!access.exec) return null;
+  onProgress?.({ phase: "connect", loaded: 0, total: 0 });
+  let client: SshHelperClient | null = null;
+  try {
+    const file = await fileInfoFromVirtualUri(uri);
+    client = await SshHelperClient.start(
+      context,
+      uri.path,
+      access,
+      output
+    );
+    const schema = await withTimeout(
+      client.call<DbSchema>("getSchema"),
+      HELPER_HANDSHAKE_TIMEOUT_MS,
+      "リモート SQLite ヘルパーの応答がありません"
+    );
+    return { client, schema, file };
+  } catch (error) {
+    client?.dispose();
+    output.appendLine(
+      `[ssh-helper] unavailable, falling back to copy: ${toMessage(error)}`
+    );
+    return null;
+  }
+}
+
 async function streamSftpToFile(
-  sftp: SftpLike,
+  sftp: SshFsAccess["sftp"],
   remotePath: string,
   destinationPath: string,
   totalSize: number,
   onProgress?: PrepareProgressHandler
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const input = sftp.createReadStream(remotePath, { autoClose: true });
+    const input = sftp.createReadStream(remotePath, {
+      autoClose: true,
+    }) as NodeJS.ReadableStream & { destroy?: (error?: Error) => void };
     const output = fs.createWriteStream(destinationPath);
     let loaded = 0;
     let lastReport = 0;
@@ -176,20 +309,11 @@ async function prepareVirtualFile(
   uri: vscode.Uri,
   output: vscode.OutputChannel,
   onProgress?: PrepareProgressHandler,
-  options: PrepareOptions = {}
+  options: PrepareOptions = {},
+  access: SshFsAccess | null = null
 ): Promise<PreparedDatabase> {
-  let sourceStat: vscode.FileStat;
-  try {
-    sourceStat = await vscode.workspace.fs.stat(uri);
-  } catch (error) {
-    throw new Error(
-      `ファイルにアクセスできません (${uri.scheme}): ${toMessage(error)}`
-    );
-  }
-
-  if (sourceStat.type & vscode.FileType.Directory) {
-    throw new Error("ディレクトリはデータベースとして開けません");
-  }
+  const file = await fileInfoFromVirtualUri(uri);
+  const totalSize = file.sizeBytes;
 
   const cacheDir = path.join(context.globalStorageUri.fsPath, CACHE_DIR_NAME);
   await fs.promises.mkdir(cacheDir, { recursive: true });
@@ -209,9 +333,9 @@ async function prepareVirtualFile(
     ) as { size?: number; mtime?: number };
     const cacheStat = await fs.promises.stat(cachePath);
     cacheValid =
-      meta.size === sourceStat.size &&
-      meta.mtime === sourceStat.mtime &&
-      cacheStat.size === sourceStat.size;
+      meta.size === totalSize &&
+      meta.mtime === file.mtimeMs &&
+      cacheStat.size === totalSize;
   } catch {
     cacheValid = false;
   }
@@ -219,11 +343,11 @@ async function prepareVirtualFile(
   if (!cacheValid) {
     const sftp = options.getSftp
       ? await options.getSftp(uri)
-      : await getSshFsSftp(uri, output);
+      : access?.sftp ?? null;
 
     if (sftp) {
       output.appendLine(
-        `[fetch:sftp] ${uri.toString()} (${formatBytes(sourceStat.size)})`
+        `[fetch:sftp] ${uri.toString()} (${formatBytes(totalSize)})`
       );
       const tmpPath = `${cachePath}.tmp-${process.pid}-${Date.now()}`;
       try {
@@ -231,7 +355,7 @@ async function prepareVirtualFile(
           sftp,
           uri.path,
           tmpPath,
-          sourceStat.size,
+          totalSize,
           onProgress
         );
         await fs.promises.rm(cachePath, { force: true });
@@ -243,60 +367,43 @@ async function prepareVirtualFile(
         );
       }
     } else {
-      if (sourceStat.size > MAX_VIRTUAL_DB_BYTES) {
+      if (totalSize > MAX_VIRTUAL_DB_BYTES) {
         throw new Error(
-          `仮想ファイルシステム (${uri.scheme}) のファイルは ${formatBytes(sourceStat.size)} あります。` +
+          `仮想ファイルシステム (${uri.scheme}) のファイルは ${formatBytes(totalSize)} あります。` +
             `${formatBytes(MAX_VIRTUAL_DB_BYTES)} を超えるファイルは、Remote - SSH のリモート拡張ホストで開いてください。`
         );
       }
       output.appendLine(
-        `[fetch] ${uri.toString()} (${formatBytes(sourceStat.size)})`
+        `[fetch] ${uri.toString()} (${formatBytes(totalSize)})`
       );
-      onProgress?.({
-        phase: "buffered",
-        loaded: 0,
-        total: sourceStat.size,
-      });
-      // workspace.fs はスキームに応じた FileSystemProvider 経由で読み込む
+      onProgress?.({ phase: "buffered", loaded: 0, total: totalSize });
       const data = await vscode.workspace.fs.readFile(uri);
       await fs.promises.writeFile(cachePath, data);
-      onProgress?.({
-        phase: "buffered",
-        loaded: sourceStat.size,
-        total: sourceStat.size,
-      });
+      onProgress?.({ phase: "buffered", loaded: totalSize, total: totalSize });
     }
 
     await fs.promises.writeFile(
       metaPath,
       JSON.stringify({
         uri: uri.toString(),
-        size: sourceStat.size,
-        mtime: sourceStat.mtime,
+        size: totalSize,
+        mtime: file.mtimeMs,
       })
     );
   } else {
     output.appendLine(`[cache] hit ${cachePath}`);
   }
 
-  const name = path.posix.basename(uri.path) || "database.sqlite";
-  return {
-    localPath: cachePath,
-    file: {
-      path: uri.toString(),
-      name,
-      sizeBytes: sourceStat.size,
-      mtimeMs: sourceStat.mtime,
-    },
-  };
+  return { localPath: cachePath, file };
 }
 
 /**
- * 開こうとしている URI に応じて、SQLite が読めるローカルパスを準備する。
+ * 開こうとしている URI に応じて、SQLite を操作するバックエンドを準備する。
  *
- * - `file://`: 通常のローカルパス
+ * - `file://`: 通常のローカルパスをワーカーで開く
  * - `vscode-remote://`: リモート拡張ホスト上では実ファイルをそのまま利用
- * - `ssh://` など仮想ファイルシステム: SFTP ストリームまたは workspace.fs で取得してキャッシュ
+ * - `ssh://` (SSH FS): リモートの Python SQLite ヘルパーへ問い合わせる。
+ *   ヘルパーが使えない場合のみ SFTP ストリーム / workspace.fs でコピーする。
  */
 export async function prepareDatabase(
   context: vscode.ExtensionContext,
@@ -322,5 +429,27 @@ export async function prepareDatabase(
     }
   }
 
-  return await prepareVirtualFile(context, uri, output, onProgress, options);
+  let access: SshFsAccess | null = null;
+  if (uri.scheme === "ssh" && !options.getSftp) {
+    access = await getSshFsAccess(uri, output);
+    if (access) {
+      const helper = await prepareWithSshHelper(
+        context,
+        uri,
+        output,
+        access,
+        onProgress
+      );
+      if (helper) return helper;
+    }
+  }
+
+  return await prepareVirtualFile(
+    context,
+    uri,
+    output,
+    onProgress,
+    options,
+    access
+  );
 }

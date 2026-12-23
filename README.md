@@ -39,6 +39,7 @@ Visual Studio Marketplace: <https://marketplace.visualstudio.com/items?itemName=
 - SQL タブの結果は先頭 500 行まで、TEXT は先頭 2,000 文字までです
 - 並べ替えや大きなページ番号へのジャンプは、その列 / 行数に応じて時間がかかることがあります
 - 暗号化された SQLite (SQLCipher など) には対応していません
+- `ssh://` (SSH FS) を Windows ローカルで開く場合、リモートに `python3` があればリモート側で SQLite を実行して表示します (DB のダウンロードなし)。使えない場合のみファイルをコピーします (最大 512 MiB)
 
 ---
 

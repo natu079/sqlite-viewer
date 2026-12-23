@@ -2,8 +2,10 @@ import * as vscode from "vscode";
 import {
   formatBytes,
   prepareDatabase,
+  type PreparedDatabase,
   type PrepareProgressInfo,
 } from "./databaseSource";
+import type { DbClient } from "./dbClient";
 import type { DbSchema, FileInfo, WorkerMethod } from "./protocol";
 import { getWebviewHtml } from "./webviewHtml";
 import { DbWorkerClient } from "./workerClient";
@@ -26,6 +28,9 @@ function toMessage(error: unknown): string {
 }
 
 function formatProgressMessage(info: PrepareProgressInfo): string {
+  if (info.phase === "connect") {
+    return "リモートの SQLite に接続中…";
+  }
   if (info.phase === "fetch" && info.total > 0) {
     const percent = Math.max(
       0,
@@ -90,14 +95,26 @@ export class SqliteEditorProvider
 
     const disposables: vscode.Disposable[] = [];
     let disposed = false;
-    let client: DbWorkerClient | null = null;
-    let clientPath: string | null = null;
+    let client: DbClient | null = null;
+    let clientKey: string | null = null;
 
-    const getClient = (localPath: string): DbWorkerClient => {
-      if (client && clientPath === localPath) return client;
+    const usePreparedClient = (prepared: PreparedDatabase): DbClient => {
+      if (prepared.client) {
+        if (client !== prepared.client) {
+          client?.dispose();
+          client = prepared.client;
+          clientKey = null;
+        }
+        return prepared.client;
+      }
+      const localPath = prepared.localPath;
+      if (!localPath) {
+        throw new Error("データベースの接続先がありません");
+      }
+      if (client && clientKey === localPath) return client;
       client?.dispose();
       client = new DbWorkerClient(localPath);
-      clientPath = localPath;
+      clientKey = localPath;
       return client;
     };
 
@@ -106,7 +123,7 @@ export class SqliteEditorProvider
       disposed = true;
       client?.dispose();
       client = null;
-      clientPath = null;
+      clientKey = null;
       for (const disposable of disposables) disposable.dispose();
       disposables.length = 0;
     };
@@ -126,13 +143,17 @@ export class SqliteEditorProvider
           this.output,
           (info) => post({ type: "progress", message: formatProgressMessage(info) })
         );
-        if (disposed) throw new Error("エディターは閉じられています");
+        if (disposed) {
+          prepared.client?.dispose();
+          throw new Error("エディターは閉じられています");
+        }
         this.output.appendLine(
-          `[ready] local=${prepared.localPath} name=${prepared.file.name} ` +
-            `size=${prepared.file.sizeBytes}`
+          `[ready] ${prepared.client ? "remote-helper" : `local=${prepared.localPath}`} ` +
+            `name=${prepared.file.name} size=${prepared.file.sizeBytes}`
         );
-        const activeClient = getClient(prepared.localPath);
-        const schema = await activeClient.call<DbSchema>("getSchema");
+        const activeClient = usePreparedClient(prepared);
+        const schema =
+          prepared.schema ?? (await activeClient.call<DbSchema>("getSchema"));
         return { schema, file: prepared.file };
       })();
       // Webview が ready を送る前に失敗しても未処理の rejection にしない
