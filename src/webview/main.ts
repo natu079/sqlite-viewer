@@ -1128,6 +1128,13 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
     case "initError":
       showInitError(message.message);
       break;
+    case "progress":
+      if (!state.schema) {
+        dataEmpty.textContent = message.message;
+        dataEmpty.classList.remove("error");
+        dataEmpty.classList.remove("hidden");
+      }
+      break;
     case "callResult": {
       const pending = pendingCalls.get(message.id);
       if (pending) {

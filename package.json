@@ -2,7 +2,7 @@
   "name": "sqliteviewer",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "publisher": "NATUNOAStudio",
   "license": "UNLICENSED",
   "icon": "media/icon.png",

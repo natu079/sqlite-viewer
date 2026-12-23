@@ -105,5 +105,6 @@ export type WorkerResponse =
 export type HostMessage =
   | { type: "init"; schema: DbSchema; file: FileInfo }
   | { type: "initError"; message: string }
+  | { type: "progress"; message: string }
   | { type: "callResult"; id: number; result: unknown }
   | { type: "callError"; id: number; message: string };

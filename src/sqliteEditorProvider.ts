@@ -1,5 +1,9 @@
 import * as vscode from "vscode";
-import { prepareDatabase } from "./databaseSource";
+import {
+  formatBytes,
+  prepareDatabase,
+  type PrepareProgressInfo,
+} from "./databaseSource";
 import type { DbSchema, FileInfo, WorkerMethod } from "./protocol";
 import { getWebviewHtml } from "./webviewHtml";
 import { DbWorkerClient } from "./workerClient";
@@ -19,6 +23,22 @@ interface InitPayload {
 function toMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+function formatProgressMessage(info: PrepareProgressInfo): string {
+  if (info.phase === "fetch" && info.total > 0) {
+    const percent = Math.max(
+      0,
+      Math.min(100, Math.floor((info.loaded / info.total) * 100))
+    );
+    return `SSH から取得中… ${percent}% (${formatBytes(info.loaded)} / ${formatBytes(info.total)})`;
+  }
+  if (info.phase === "buffered") {
+    return info.total > 0
+      ? `ファイルを取得中… (${formatBytes(info.total)})`
+      : "ファイルを取得中…";
+  }
+  return "読み込み中…";
 }
 
 class SqliteDocument implements vscode.CustomDocument {
@@ -103,7 +123,8 @@ export class SqliteEditorProvider
         const prepared = await prepareDatabase(
           this.context,
           document.uri,
-          this.output
+          this.output,
+          (info) => post({ type: "progress", message: formatProgressMessage(info) })
         );
         if (disposed) throw new Error("エディターは閉じられています");
         this.output.appendLine(

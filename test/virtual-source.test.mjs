@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
@@ -108,6 +109,46 @@ try {
   const third = await prepareDatabase(context, uri, outputChannel);
   assert.equal(readCalls, 2);
   assert.equal(fs.readFileSync(third.localPath).toString(), content.toString());
+
+  // SFTP ストリームが使える場合は readFile (バッファ一括) を使わず直接キャッシュへ書く
+  const streamUri = {
+    ...uri,
+    path: "/home/appuser/data/stream-test.sqlite3",
+    toString() {
+      return "ssh://example-host/home/appuser/data/stream-test.sqlite3";
+    },
+  };
+  const streamContent = Buffer.from("streamed-sqlite-bytes-0123456789");
+  globalThis.__vscodeFsStub.stat = async () => ({
+    size: streamContent.length,
+    mtime: 3000,
+    ctime: 3000,
+    type: 1,
+  });
+  const progressEvents = [];
+  const sftp = {
+    createReadStream(remotePath) {
+      assert.equal(remotePath, "/home/appuser/data/stream-test.sqlite3");
+      return Readable.from([
+        streamContent.subarray(0, 10),
+        streamContent.subarray(10),
+      ]);
+    },
+  };
+  const streamed = await prepareDatabase(
+    context,
+    streamUri,
+    outputChannel,
+    (info) => progressEvents.push(info),
+    { getSftp: async () => sftp }
+  );
+  assert.equal(readCalls, 2);
+  assert.equal(fs.readFileSync(streamed.localPath).toString(), streamContent.toString());
+  assert.ok(progressEvents.some((event) => event.phase === "fetch"));
+  assert.equal(
+    progressEvents[progressEvents.length - 1].loaded,
+    streamContent.length
+  );
 
   // ディレクトリはエラー
   globalThis.__vscodeFsStub.stat = async () => ({
